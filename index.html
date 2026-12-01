@@ -30569,6 +30569,12 @@ AKS.bastan = function(){
     var dosyalar=(d.files||[]).filter(function(f){ return f && f.name; });
     var model=String(d.model||'').slice(0,40), atolye=String(d.atolye||'').slice(0,80);
     var asama=(d.asama==='dikim'||d.asama==='utupaket')?d.asama:'';
+    if(d.ekle){   // yalnızca dosya ekle (örn. elle seçilen özet tablo): açık föy silinmez, soru sorulmaz
+      try{ e.source.postMessage({tip:'tezgah-foy-alindi', id:d.id, ekle:true}, e.origin); }catch(_){}
+      showPage('akskontrol'); AKS.sekme('yeni');
+      if(dosyalar.length) AKS.dosyalar(dosyalar);
+      return;
+    }
     // Üzerinde çalışılan bir föy varsa üzerine yazmadan önce sor; boşsa doğrudan yükle
     if(AKS._dosyali().length){
       var soru='Tezgah: '+model+' için '+dosyalar.length+' dosya geldi. Açık olan föy silinip bunlar yüklensin mi?';
@@ -30586,11 +30592,10 @@ AKS.bastan = function(){
       if(atolye) AKS._atolyeYaz(atolye);
       if(asama){ AKS.asamaSecildi=true; if(AK.state.asama!==asama) AK.setAsama(asama); }
       AKS.ciz(false);
-      // Atölye ve aşama Tezgah'tan geldiyse doğrudan Kontrol adımı; eksik olan adımda dur
-      if(!atolye) AKS.git(1);
-      else if(!asama) AKS.git(2);
-      else if(AKS._erisilir(4)) AKS.git(4);
-      else AKS.git(3);
+      // Atölye ve aşama Tezgah'tan geldiyse doğrudan Kontrol adımı; eksik olan adımda dur.
+      // Arşiv okunurken kullanıcı kendisi ilerlemiş olabilir: asla geriye alma.
+      var hedef=!atolye?1:!asama?2:AKS._erisilir(4)?4:3;
+      if(hedef>AKS.adim) AKS.git(hedef);
     });
   });
   // Föy kaydedilince Tezgah'a haber ver: Tezgah o modelin satırına 'Föy hazır' koyar
