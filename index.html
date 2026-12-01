@@ -30537,6 +30537,61 @@ AKS.bastan = function(){
   AKS.hata=''; AKS.enUzak=3; AKS.ciz(false);
 };
 
+// ── Tezgah köprüsü ──────────────────────────────────────────
+// Tezgah masaüstü uygulaması bu siteyi kendi içinde (çerçevede) açar; model sağ tık menüsünden
+// "Aksesuar hazırlama föyü oluştur" denince model, atölye ve arşiv/Excel dosyalarını buraya gönderir.
+(function(){
+  var ANA=(window.parent!==window)?window.parent:window.opener;   // Tezgah çerçeve ya da açan pencere
+  if(!ANA) return;
+  var TEZGAH=/^http:\/\/(127\.0\.0\.1|localhost):\d+$/;    // yalnızca bu bilgisayardaki Tezgah
+  var alinan={};
+  function bekle(ad, fn, sn){
+    var t0=Date.now();
+    (function dene(){
+      if(!AKS.okunuyor && !AKS.gorunumBekle) return fn();
+      if(Date.now()-t0>(sn||90)*1000) return fn();
+      setTimeout(dene, 400);
+    })();
+  }
+  window.addEventListener('message', function(e){
+    if(!TEZGAH.test(e.origin)) return;
+    var d=e.data||{};
+    if(d.tip==='tezgah-giris'){   // kayitli giris: yalnizca giris ekrani aciksa doldurur
+      var u=document.getElementById('loginUser'), p=document.getElementById('loginPass'), f=document.getElementById('loginForm');
+      if(u && p && f && u.offsetParent!==null && typeof d.user==='string' && typeof d.password==='string'){
+        u.value=d.user; p.value=d.password;
+        try{ f.requestSubmit(); }catch(_){ f.dispatchEvent(new Event('submit',{cancelable:true,bubbles:true})); }
+      }
+      return;
+    }
+    if(d.tip!=='tezgah-foy' || !d.id || alinan[d.id]) return;
+    alinan[d.id]=1;
+    var dosyalar=(d.files||[]).filter(function(f){ return f && f.name; });
+    var model=String(d.model||'').slice(0,40), atolye=String(d.atolye||'').slice(0,80);
+    var soru='Tezgah: '+model+' için '+dosyalar.length+' dosya geldi'+(atolye?' (atölye: '+atolye+')':'')+'. Aksesuar Kontrol açılıp yüklensin mi?';
+    if(!confirm(soru)){ try{ e.source.postMessage({tip:'tezgah-foy-alindi', id:d.id, iptal:true}, e.origin); }catch(_){} return; }
+    try{ e.source.postMessage({tip:'tezgah-foy-alindi', id:d.id}, e.origin); }catch(_){}
+    showPage('akskontrol');
+    AKS.sekme('yeni');
+    if(atolye) AK.state.atolye=atolye;
+    if(dosyalar.length) AKS.dosyalar(dosyalar);
+    bekle('yukle', function(){
+      if(model && !AK.state.model) AK.state.model=model;
+      AKS.ciz(false);
+      if(atolye) AKS.git(2); else AKS.git(1);
+    });
+  });
+  // Föy kaydedilince Tezgah'a haber ver: Tezgah o modelin satırına 'Föy hazır' koyar
+  if(typeof AK!=='undefined' && typeof AK._finalizeRec==='function' && !AK._tezgahSarili){
+    var asil=AK._finalizeRec; AK._tezgahSarili=true;
+    AK._finalizeRec=function(rec){ var sonuc=asil.apply(this, arguments);
+      try{ ANA.postMessage({tip:'tezgah-foy-bitti', model:String((rec&&rec.model)||''), kayitId:String((rec&&rec.id)||'')}, '*'); }catch(_){}
+      return sonuc; };
+  }
+  function hazir(){ try{ ANA.postMessage({tip:'tezgah-hazir'}, '*'); }catch(_){} }
+  if(document.readyState==='complete') setTimeout(hazir, 600); else window.addEventListener('load', function(){ setTimeout(hazir, 600); });
+})();
+
 // ── 4. Kontrol ───────────────────────────────────────────────
 AKS._eksikVar = function(){ return AKS._dosyali().some(function(c){ return AK._missingFor(c).length || !AK._adetTotal(c.adet); }); };
 AKS._acikAdet = {};
