@@ -30545,6 +30545,20 @@ AKS.bastan = function(){
   if(!ANA) return;
   var TEZGAH=/^http:\/\/(127\.0\.0\.1|localhost):\d+$/;    // yalnızca bu bilgisayardaki Tezgah
   var alinan={};
+  var tezgahAkis=false;
+  // Tezgah aşamayı ve dosyaları verdiyse: atölye seçilince doğrudan Kontrol adımına geç (arşiv okunuyorsa Dosyalar'da bekle)
+  if(typeof AKS!=='undefined' && !AKS._tezgahGit){
+    var asilGit=AKS.git; AKS._tezgahGit=true;
+    AKS.git=function(n, yon){
+      if(tezgahAkis && n===2 && AKS.adim===1 && AKS.asamaSecildi){
+        var h=AKS._erisilir(4)?4:3;
+        if(h===4) tezgahAkis=false;
+        return asilGit.call(this, h, yon);
+      }
+      if(n>=4) tezgahAkis=false;
+      return asilGit.apply(this, arguments);
+    };
+  }
   function bekle(ad, fn, sn){
     var t0=Date.now();
     (function dene(){
@@ -30586,6 +30600,7 @@ AKS.bastan = function(){
     AKS.sekme('yeni');
     if(atolye){ AKS._atolyeYaz(atolye); }
     if(asama){ AKS.asamaSecildi=true; AK.setAsama(asama); }
+    tezgahAkis=!!asama;   // atölye elle girilince aşama ve dosya adımları atlanır
     if(dosyalar.length) AKS.dosyalar(dosyalar);
     bekle('yukle', function(){
       if(model && !AK.state.model) AK.state.model=model;
@@ -30594,7 +30609,7 @@ AKS.bastan = function(){
       AKS.ciz(false);
       // Atölye ve aşama Tezgah'tan geldiyse doğrudan Kontrol adımı; eksik olan adımda dur.
       // Arşiv okunurken kullanıcı kendisi ilerlemiş olabilir: asla geriye alma.
-      var hedef=!atolye?1:!asama?2:AKS._erisilir(4)?4:3;
+      var hedef=!AKS._atolye()?1:!AKS.asamaSecildi?2:AKS._erisilir(4)?4:3;
       if(hedef>AKS.adim) AKS.git(hedef);
     });
   });
