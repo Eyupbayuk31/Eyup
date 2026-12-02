@@ -10938,7 +10938,8 @@ function _kfIrsaliyeFoto(store, m){
   const ek=adres.filter(u=>!var_.has(u)).slice(0, 60);   // önceden 12'de kesiliyordu (19 kolinin 7'si irsaliyeye geçmiyordu)
   ek.forEach(u=>_newFormPhotos.push({ data:'', url:u, at:new Date().toISOString(), koli:true, koliModel:store+':'+m.id }));
   try{ renderNewFormPhotoGallery(); }catch(_){}
-  if(ek.length) setTimeout(()=>toast(ek.length+' koli fotoğrafı irsaliyeye eklendi','info'), 700);
+  const bekleyen=_kfBekleyenFoto(store, m.modelKodu);
+  if(ek.length || bekleyen) setTimeout(()=>toast((ek.length?ek.length+' koli fotoğrafı irsaliyeye eklendi':'')+(bekleyen?(ek.length?'. ':'')+bekleyen+' fotoğraf hâlâ yükleniyor; bitince bu irsaliyeye kendiliğinden eklenir':''),'info'), 700);
 }
 
 // ── Koli sayıları ve "Gelen koliler" (mal kabul) bölümü ──────────────
@@ -11098,12 +11099,42 @@ function _kfEtiketModel(k){
   if(/^[A-Z]{2,6}-\d{1,3}$/.test(m)) return '';
   return (m && /[A-Z]/.test(m) && /\d/.test(m)) ? m : '';
 }
+// Fotoğraf parmak izi: aynı dosya yeniden seçilirse aynı iz çıkar (küçültülmüş JPEG aynı)
+function _kfIz(veri){
+  var s=String(veri||''), h=0x811c9dc5;
+  for(var i=0;i<s.length;i+=3){ h^=s.charCodeAt(i); h=Math.imul(h,0x01000193)>>>0; }
+  return (h>>>0).toString(36)+'.'+s.length.toString(36);
+}
+// Modelin daha önce kaydedilmiş teslimatları: koli numaraları ve fotoğraf izleri -> kayıt tarihi
+function _kfOncekiler(m){
+  var koli={}, iz={};
+  (m && m.kabuller || []).forEach(function(k){
+    var t=k.tarih ? _ftFmtDate(k.tarih) : '';
+    (k.koliler||[]).forEach(function(x){ if(x.n) koli[x.n+'|'+(x.m?'m':String(x.cm))]=t||'önceki'; });
+    (k.izler||[]).forEach(function(z){ if(z) iz[z]=t||'önceki'; });
+  });
+  return {koli:koli, iz:iz};
+}
+// Bu modelde buluta henüz çıkmamış (yükleniyor ya da telefonda bekleyen) koli fotoğrafı sayısı
+function _kfBekleyenFoto(store, model){
+  var kim=_kfModelKimlik(model||''), n=0;
+  (getData(store)||[]).forEach(function(m){
+    if(!m || _kfModelKimlik(m.modelKodu||'')!==kim) return;
+    (m.kabuller||[]).forEach(function(k){ (k.fotolar||[]).forEach(function(u,i){ if(!u && (k.koliler||[]).some(function(x){ return x.f===i; })) n++; }); });
+  });
+  return n;
+}
 function _kfEslestir(m, satirlar, fotolar){
   var mk=_kfModelKimlik(m.modelKodu||''), gor={};
+  // Önceki teslimatlarda kaydedilmiş koli / fotoğraf yeniden sayılmaz ('Eksik fotoğrafları yükle' hariç: orada bilerek yeniden seçilir)
+  var once=(_tkg && _tkg.foto && _tkg.foto.fotoModu) ? {koli:{}, iz:{}} : _kfOncekiler(m);
   fotolar.forEach(function(f){
+    if(f.veri && !f.iz) f.iz=_kfIz(f.veri);
+    var fotoOnce=f.iz && once.iz[f.iz];
     (f.koliler||[]).forEach(function(k){
       k.sizeId=null; k.sorun=''; k.uyari=''; k.yokCm=null; k.renkAday=null; k.tekrar=false; k.renkFarki=null;
       if(f.cikar || k.cikar) { k.sorun='çıkarıldı'; return; }
+      if(fotoOnce){ k.tekrar=true; k.sorun='Bu fotoğraf '+fotoOnce+' teslimatında zaten kayıtlı, sayılmadı'; return; }
       var metreMi=!!(_tkg && _tkg.metre);
       if(k.okunabildi===false || !(+k.miktar>0) || (!metreMi && !(+k.uzunluk>0))){ k.sorun=(!metreMi && +k.miktar>0 && !(+k.uzunluk>0)) ? 'Uzunluk (cm) yok' : 'Okunamadı'; return; }
       var km=_kfEtiketModel(k);
@@ -11122,7 +11153,9 @@ function _kfEslestir(m, satirlar, fotolar){
           return;
         }
         k.sizeId=adM[0].id; k.metre=true;
-        if(k.koli_no){ var imM=k.koli_no+'|m'; if(gor[imM]){ k.sizeId=null; k.tekrar=true; k.sorun='İki kez çekilmiş, sayılmadı'; return; } gor[imM]=1; }
+        if(k.koli_no){ var imM=k.koli_no+'|m';
+          if(once.koli[imM]){ k.sizeId=null; k.tekrar=true; k.sorun='Bu koli '+once.koli[imM]+' teslimatında zaten sayılmış'; return; }
+          if(gor[imM]){ k.sizeId=null; k.tekrar=true; k.sorun='İki kez çekilmiş, sayılmadı'; return; } gor[imM]=1; }
         return;
       }
       var ad=satirlar.filter(function(z){ return z.cm!=null && z.cm!=='' && Math.abs(_ftNum(z.cm)-(+k.uzunluk))<0.01; });
@@ -11155,7 +11188,9 @@ function _kfEslestir(m, satirlar, fotolar){
       // etiketlerde (Moda) aynı cm ve adetteki dolu koliler olağandır; fazlası
       // zaten satırda "+… fazla" olarak görünür.
       // Aynı koli numarası = aynı koli: ikinci çekim sayılmaz
-      if(k.koli_no){ var imza=k.koli_no+'|'+k.uzunluk; if(gor[imza]){ k.sizeId=null; k.tekrar=true; k.sorun='İki kez çekilmiş, sayılmadı'; return; } gor[imza]=1; }
+      if(k.koli_no){ var imza=k.koli_no+'|'+k.uzunluk;
+        if(once.koli[imza]){ k.sizeId=null; k.tekrar=true; k.sorun='Bu koli '+once.koli[imza]+' teslimatında zaten sayılmış'; return; }
+        if(gor[imza]){ k.sizeId=null; k.tekrar=true; k.sorun='İki kez çekilmiş, sayılmadı'; return; } gor[imza]=1; }
     });
   });
 }
@@ -11356,9 +11391,11 @@ function _kfBosKabulEsle(m, kabul){
 }
 function _kfSadeceFotoKaydet(){
   if(!_tkg || !_tkg.foto) return;
+  _tkg.foto.fotoModu=true;
+  try{ var mm=_tkgModel(); if(mm) _kfEslestir(mm, _tkgSatirlar(mm), _tkg.foto.liste); }catch(_){}
   var tarih=document.getElementById('tkgTarih').value||_tkgBugun();
   var kabul=_kfKabulHazirla(Date.now(), tarih);
-  if(!kabul){ toast('Kaydedilecek koli yok','error'); return; }
+  if(!kabul){ _tkg.foto.fotoModu=false; try{ _kfUygula(); _kfCiz(); }catch(_){} toast('Kaydedilecek koli yok','error'); return; }
   var store=_tkg.store, modelId=_tkg.modelId, metre=_tkg.metre;
   var list=getData(store)||[], m=list.filter(function(x){ return x.id===modelId; })[0]; if(!m) return;
   var esle=_kfBosKabulEsle(m, kabul);
@@ -11594,15 +11631,15 @@ function _kfBuyut(i){
 // Kaydederken: eşleşen kolilerden mal kabul kaydı
 function _kfKabulHazirla(id, tarih){
   if(!_tkg || !_tkg.foto) return null;
-  var F=_tkg.foto, koliler=[], fotolar=[], fIdx={}, sip={}, rk={};
+  var F=_tkg.foto, koliler=[], fotolar=[], izler=[], fIdx={}, sip={}, rk={};
   F.liste.forEach(function(f, i){
     if(f.cikar) return;
     (f.koliler||[]).forEach(function(k){
       if(!k.sizeId) return;
       var kutu=document.querySelector('#tkgListe .tkg-satir[data-id="'+k.sizeId+'"] .tkg-kutu');
       if(!kutu || !(+kutu.value>0)) return;          // satırı elle sıfırladıysa sayma
-      if(fIdx[i]==null){ fIdx[i]=fotolar.length; fotolar.push(f.veri); }
-      koliler.push({sizeId:k.sizeId, cm:k.metre?'':String(k.uzunluk), adet:+k.miktar, f:fIdx[i], e:k.etiket||1, rk:k.renk_kodu||'', m:k.metre?1:undefined});
+      if(fIdx[i]==null){ fIdx[i]=fotolar.length; fotolar.push(f.veri); izler.push(f.iz||_kfIz(f.veri)); }
+      koliler.push({sizeId:k.sizeId, cm:k.metre?'':String(k.uzunluk), adet:+k.miktar, f:fIdx[i], e:k.etiket||1, rk:k.renk_kodu||'', m:k.metre?1:undefined, n:k.koli_no||undefined});
       if(k.siparis_no) sip[k.siparis_no]=(sip[k.siparis_no]||0)+1;
       if(k.renk_kodu) rk[k.renk_kodu]=(rk[k.renk_kodu]||0)+1;
     });
@@ -11611,8 +11648,8 @@ function _kfKabulHazirla(id, tarih){
   var enCok=function(o){ return Object.keys(o).sort(function(a,b){ return o[b]-o[a]; })[0]||''; };
   return { id:id, koliler:koliler, yukle:fotolar,
     kayit:{ id:id, tarih:tarih, kaynak:'foto', siparisNo:enCok(sip), renkKodu:enCok(rk),
-            koliler:koliler.map(function(k){ return {sizeId:k.sizeId, cm:k.cm, adet:k.adet, f:k.f, e:k.e, m:k.m}; }),
-            fotolar:fotolar.map(function(){ return ''; }) } };
+            koliler:koliler.map(function(k){ return {sizeId:k.sizeId, cm:k.cm, adet:k.adet, f:k.f, e:k.e, m:k.m, n:k.n}; }),
+            fotolar:fotolar.map(function(){ return ''; }), izler:izler } };
 }
 // Fotoğrafları GitHub'a yükle, mal kabul kaydına adreslerini yaz
 // ── Koli fotoğraflarının GitHub'a yüklenmesi ──
@@ -13603,8 +13640,11 @@ function showDetailUni(id,type){
   const _fotolar=[];
   if(item._photos && Array.isArray(item._photos)) item._photos.forEach(f=>{ const u=f.url||f.data||''; if(u) _fotolar.push(u); });
   else if(item._photoUrl) _fotolar.push(item._photoUrl);
-  if(_fotolar.length){
-    html += `<section class="dt2-blok"><h4>Fotoğraflar<span>${_fotolar.length}</span></h4><div class="dt-fotos">${_fotolar.map((u,i)=>
+  // Koli fotoğrafları arka planda buluta çıkıyorsa burada söylenir (bitince irsaliyeye kendiliğinden eklenir)
+  let _bekleyenFoto=0;
+  try{ const st=type==='fermuar'?'fermuarTakip':type==='kordon'?'kordonTakip':type==='dugme'?'dugmeTakip':''; if(st && item.model) _bekleyenFoto=_kfBekleyenFoto(st, item.model); }catch(_){}
+  if(_fotolar.length || _bekleyenFoto){
+    html += `<section class="dt2-blok"><h4>Fotoğraflar<span>${_fotolar.length}${_bekleyenFoto?` · ${_bekleyenFoto} yükleniyor`:''}</span></h4>${_bekleyenFoto?`<div class="dt2-not"><i class="fas fa-cloud-arrow-up"></i><span>${_bekleyenFoto} koli fotoğrafı hâlâ buluta yükleniyor. Bitince bu irsaliyeye kendiliğinden eklenir; telefondan silme.</span></div>`:''}<div class="dt-fotos">${_fotolar.map((u,i)=>
         `<button type="button" class="dt-foto" onclick="window.open('${u}','_blank')" title="Büyüt">
            <img src="${u}" alt="Fotoğraf ${i+1}" loading="lazy"><span>${i+1}</span></button>`).join('')}</div></section>`;
   }
