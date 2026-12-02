@@ -11181,7 +11181,9 @@ function _kfEtiketRenkAdi(k){
     }
     if(rc.split(' ').some(function(w){ return _kfRenkSozluk[_ydKatla(w)]; })) return rc;
   }
-  return bilinen;
+  // Sözlükte olmayan renk adı da (BADEM, VİZON…) renk sayılır: bilinmiyor diye yanlış
+  // siparişe yazmaktansa farklı deyip sormak güvenli
+  return bilinen || rc;
 }
 // Satır rengindeki kod: "Kırmızı (520)" → 520, "RJ76" → rj76
 function _kfSatirRenkKod(r){
@@ -11201,6 +11203,8 @@ function _kfRenkKarar(k, satirRenk){
   var ad=_kfEtiketRenkAdi(k), kod=_kfRenkNorm(k && k.renk_kodu);
   var sKod=_kfSatirRenkKod(satirRenk), sAd=_kfSatirRenkAdi(satirRenk);
   if(ad && kod && sKod) return kod===sKod ? 'ayni' : 'farkli';
+  // Satırda "Ad (KOD)" yazılı (YKK aktarımı): etiketteki kod başkaysa renk de başka
+  if(kod && sKod && /\([^)]+\)\s*$/.test(String(satirRenk||''))) return kod===sKod ? 'ayni' : 'farkli';
   if(ad && sAd) return _renkAyni(ad, sAd) ? 'ayni' : 'farkli';
   if(kod && sKod) return kod===sKod ? 'ayni' : '';
   if(kod && _kfRenkNorm(satirRenk).indexOf(kod)>=0) return 'ayni';
