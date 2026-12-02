@@ -11107,7 +11107,7 @@ function _kfEslestir(m, satirlar, fotolar){
       var metreMi=!!(_tkg && _tkg.metre);
       if(k.okunabildi===false || !(+k.miktar>0) || (!metreMi && !(+k.uzunluk>0))){ k.sorun=(!metreMi && +k.miktar>0 && !(+k.uzunluk>0)) ? 'Uzunluk (cm) yok' : 'Okunamadı'; return; }
       var km=_kfEtiketModel(k);
-      if(km && _kfModelKimlik(km)!==mk){ k.sorun='Başka model: '+km; return; }
+      if(km && _kfModelKimlik(km)!==mk && !_kfAileMi(m.modelKodu, _kfModelKimlik(km))){ k.sorun='Başka model: '+km; return; }
       if(metreMi){
         // Ham kordon: satırlar renk renk; tek satırsa ona, değilse etiketteki renkle
         var rkM=_kfRenkNorm(k.renk_kodu), raM=_kfRenkNorm(_ftImpBaslikRenk(k.baslik||''));
@@ -11129,9 +11129,8 @@ function _kfEslestir(m, satirlar, fotolar){
       if(ad.length>1){
         // Aynı cm iki renkte (ör. 511 ve "Siyah (RJ76)"): koli etiketindeki renk koduyla seç
         // Kod (511 / RJ76) ya da etiket satırındaki renk adı (… - PEMBE)
-        var rk=_kfRenkNorm(k.renk_kodu), ra=_kfRenkNorm(typeof _ftImpBaslikRenk==='function'?_ftImpBaslikRenk(k.baslik||''):'');
-        var r=(rk||ra) ? ad.filter(function(z){ var zr=_kfRenkNorm(z.renk); if(!zr) return false;
-          return (rk && (zr===rk || zr.indexOf(rk)>=0 || rk.indexOf(zr)>=0)) || (ra && (zr===ra || zr.indexOf(ra)>=0)); }) : [];
+        var rk=_kfRenkNorm(k.renk_kodu), ra=_kfRenkNorm(_kfEtiketRenkAdi(k));
+        var r=ad.filter(function(z){ return _kfRenkKarar(k, z.renk)==='ayni'; });
         // Kod renk adında geçmiyorsa (Moda: "1400690 127" / Kahverengi) tahmin edilmez,
         // her teslimatta sorulur: renk kodu siparişten siparişe değişebilir.
         // Kullanıcının bu yüklemede seçtiği renk (koli büyütülünce "Bu koli hangi renk?")
@@ -11140,7 +11139,7 @@ function _kfEslestir(m, satirlar, fotolar){
           if(sec){ var sr=ad.filter(function(z){ return _kfRenkNorm(z.renk)===sec; }); if(sr.length===1) r=sr; }
         }
         if(r.length===1) ad=r;
-        else if(!r.length && ra && !k.renkOnay){ _kfRenkFarki(k, ad.map(function(z){ return z.renk; }).filter(Boolean).join(' / ')); return; }
+        else if(!r.length && !k.renkOnay && ad.every(function(z){ return _kfRenkKarar(k, z.renk)==='farkli'; })){ _kfRenkFarki(k, ad.map(function(z){ return z.renk; }).filter(Boolean).join(' / ')); return; }
         else {
           k.sorun=k.uzunluk+' cm '+ad.length+' renkte var, hangi renk? (büyüt, seç)';
           k.renkAday=ad.map(function(z){ return z.renk||''; }).filter(function(x,i,a){ return x && a.indexOf(x)===i; });
@@ -11163,16 +11162,62 @@ function _kfEslestir(m, satirlar, fotolar){
 // Etiketteki renk (ad + kod) bu satırın rengiyle tutmuyor mu? Ad yoksa (Moda,
 // yalnız kod) karar verilmez: tutmuyor sayılmaz.
 function _kfEtiketRenk(k){
-  var ad=_ftImpBaslikRenk(k.baslik||''), kod=String(k.renk_kodu||'').trim();
-  return {ad:ad, kod:kod, yazi: ad && kod ? ad+' ('+kod+')' : (ad||kod)};
+  var ad=_kfEtiketRenkAdi(k), kod=String(k.renk_kodu||'').trim();
+  return {ad:ad, kod:kod, yazi: ad && kod && _kfRenkNorm(ad)!==_kfRenkNorm(kod) ? ad+' ('+kod+')' : (ad||kod)};
 }
-function _kfRenkTutmuyor(k, renk){
-  var e=_kfEtiketRenk(k), ra=_kfRenkNorm(e.ad), rk=_kfRenkNorm(e.kod), zr=_kfRenkNorm(renk);
-  if(!ra || !zr) return false;
-  if(zr===ra || zr.indexOf(ra)>=0 || ra.indexOf(zr)>=0) return false;
-  if(rk && zr.indexOf(rk)>=0) return false;
-  return true;
+// Etiket başlığındaki renk adı: "M1S20036-YULAF MELANGE -SEPARE" → Yulaf Melanj.
+// Sözlükte bilinen bir renk sözcüğü (MELANGE, SYAH, NAVY…) geçiyorsa bütün renk
+// kısmı alınır; hiç bilinen sözcük yoksa eski yol (yalnız bilinen tek renk).
+var _kfRenkSozluk=null;
+function _kfEtiketRenkAdi(k){
+  var b=String(k && k.baslik || ''); if(!b.trim()) return '';
+  var bilinen=_ftImpBaslikRenk(b), rc='';
+  try{ rc=_ykkRenkCoz(b, _kfEtiketModel(k)); }catch(_){}
+  if(rc){
+    if(!_kfRenkSozluk){
+      _kfRenkSozluk={};
+      Object.keys(_YKK_RENK_SOZ).forEach(function(x){ _ydKatla(_YKK_RENK_SOZ[x]).split(' ').forEach(function(w){ if(w.length>2) _kfRenkSozluk[w]=1; }); });
+      _YKK_RENK_IKILI.forEach(function(x){ _ydKatla(x[1]).split(' ').forEach(function(w){ if(w.length>2) _kfRenkSozluk[w]=1; }); });
+    }
+    if(rc.split(' ').some(function(w){ return _kfRenkSozluk[_ydKatla(w)]; })) return rc;
+  }
+  return bilinen;
 }
+// Satır rengindeki kod: "Kırmızı (520)" → 520, "RJ76" → rj76
+function _kfSatirRenkKod(r){
+  var t=String(r||'').trim(), m=t.match(/\(([^)]+)\)\s*$/);
+  if(m) return _kfRenkNorm(m[1]);
+  return (/\d/.test(t) && !/\s/.test(t) && t.length<=8) ? _kfRenkNorm(t) : '';
+}
+function _kfSatirRenkAdi(r){
+  var t=String(r||'').replace(/\([^)]*\)/g,' ').replace(/\s+/g,' ').trim();
+  return (/[A-Za-zÇĞİÖŞÜçğıöşü]{2,}/.test(t) && !(/\d/.test(t) && !/\s/.test(t))) ? t : '';
+}
+// Koli etiketinin rengi bu satırın rengi mi? 'ayni' | 'farkli' | '' (karar verilemez)
+// - Etikette ad + kod var (YKK) ve satırda kod var: kod belirler (TC43 ≠ 520).
+// - İkisinde de renk adı var: ad belirler (SYAH = Siyah, Yulaf Melanj ≠ Kırmızı).
+// - Etikette yalnız kod (Moda): satırda aynı kod geçiyorsa aynı; yoksa sorulur.
+function _kfRenkKarar(k, satirRenk){
+  var ad=_kfEtiketRenkAdi(k), kod=_kfRenkNorm(k && k.renk_kodu);
+  var sKod=_kfSatirRenkKod(satirRenk), sAd=_kfSatirRenkAdi(satirRenk);
+  if(ad && kod && sKod) return kod===sKod ? 'ayni' : 'farkli';
+  if(ad && sAd) return _renkAyni(ad, sAd) ? 'ayni' : 'farkli';
+  if(kod && sKod) return kod===sKod ? 'ayni' : '';
+  if(kod && _kfRenkNorm(satirRenk).indexOf(kod)>=0) return 'ayni';
+  return '';
+}
+function _kfRenkTutmuyor(k, renk){ return _kfRenkKarar(k, renk)==='farkli'; }
+// Renk farkı olan kolilerden açılacak satın almanın adı: "M1S20036 YULAF MELANJ"
+// (kullanıcının yazımı: renkler ayrı model). Aynı adla model varsa onun RPT'si.
+function _kfRenkliAd(store, eski, renkAd){
+  var list=getData(store)||[];
+  var ad=String(renkAd||'').replace(/\([^)]*\)/g,' ').replace(/\s+/g,' ').trim();
+  if(!eski || !ad) return _ftImpRptAd(eski ? eski.modelKodu : '', list);
+  var taban=_kfEtiketModel({baslik:String(eski.modelKodu||'').replace(/\s+RPT(\s*\d+)?$/i,'')}) || _kfModelTaban(eski.modelKodu);
+  var yeni=taban+' '+ad.toLocaleUpperCase('tr'), n=_ftNormModel(yeni);
+  return list.some(function(x){ return _ftNormModel(x.modelKodu)===n; }) ? _ftImpRptAd(yeni, list) : yeni;
+}
+function _kfAileMi(modelKodu, ki){ return _kfModelKimlik(modelKodu||'')===ki || _ykkTabanKod(modelKodu||'')===ki; }
 function _kfRenkFarki(k, siparisRenk){
   var e=_kfEtiketRenk(k);
   k.renkFarki={etiket:e.yazi, siparis:siparisRenk||''};
@@ -11379,11 +11424,46 @@ function _kfRenkFarkiListe(){
 }
 function _kfRenkFarkiHtml(m){
   var l=_kfRenkFarkiListe(); if(!l.length || !m) return '';
-  var yeni=_ftImpRptAd(m.modelKodu, getData(_tkg.store)||[]);
-  return '<div class="kf-yok"><div class="kf-yok-b"><i class="fas fa-triangle-exclamation"></i> Etiketteki renk bu siparişte yok. Eski sipariş açık olabilir; gelenler yeni bir satın almaya ait.</div>'+
+  var _ad=l.map(function(x){ return _kfSatirRenkAdi(x.etiket); }).filter(function(x,i,a){ return x && a.indexOf(x)===i; });
+  var yeni=_ad.length===1 ? _kfRenkliAd(_tkg.store, m, _ad[0]) : _ftImpRptAd(m.modelKodu, getData(_tkg.store)||[]);
+  var hedef=_kfRenkFarkiHedef(m);
+  return '<div class="kf-yok"><div class="kf-yok-b"><i class="fas fa-triangle-exclamation"></i> '+(hedef ? 'Bu koliler başka renkte. O rengin siparişi takipte var: '+esc(hedef.modelKodu)+'.' : 'Etiketteki renk bu siparişte yok. Eski sipariş açık olabilir; gelenler yeni bir satın almaya ait.')+'</div>'+
     l.map(function(x){ return '<div class="kf-yok-y"><b>'+esc(x.etiket)+'</b> · '+x.koliSay+' koli · '+_kfSayi(x.adet)+' adet'+(x.siparis?'<small>Bu siparişte: '+esc(x.siparis)+'</small>':'')+'</div>'; }).join('')+
-    '<div class="kf-yok-s2"><button type="button" class="btn btn-primary" onclick="_kfRenkFarkiYeni()"><i class="fas fa-plus"></i> Yeni satın alma aç ('+esc(yeni)+')</button>'+
+    '<div class="kf-yok-s2">'+
+    (hedef ? '<button type="button" class="btn btn-primary" onclick="_kfRenkFarkiTasi('+hedef.id+')"><i class="fas fa-arrow-right"></i> '+esc(hedef.modelKodu)+' siparişine yaz</button>'
+           : '<button type="button" class="btn btn-primary" onclick="_kfRenkFarkiYeni()"><i class="fas fa-plus"></i> Yeni satın alma aç ('+esc(yeni)+')</button>')+
     '<button type="button" class="btn btn-secondary" onclick="_kfRenkFarkiOnay()">Yine de bu siparişe yaz</button></div></div>';
+}
+// Aynı modelin bu renkteki siparişi (ör. M1S20036 YULAF MELANJ) zaten takipte mi? Açık olan önce.
+function _kfRenkFarkiHedef(m){
+  if(!_tkg || !m) return null;
+  var koliler=[]; _tkg.foto.liste.forEach(function(f){ if(!f.cikar) (f.koliler||[]).forEach(function(k){ if(k.renkFarki) koliler.push(k); }); });
+  if(!koliler.length) return null;
+  var ki=_ykkTabanKod(m.modelKodu);
+  var aile=(getData(_tkg.store)||[]).filter(function(x){ return x.id!==m.id && _kfAileMi(x.modelKodu, ki); })
+    .sort(function(a,b){ return (a.tamamlandi?1:0)-(b.tamamlandi?1:0) || (+(b._updatedAt||0))-(+(a._updatedAt||0)); });
+  return aile.filter(function(x){ return koliler.every(function(k){ return (x.sizes||[]).some(function(z){ return _kfRenkKarar(k, z.renk)==='ayni'; }); }); })[0] || null;
+}
+// Farklı renkteki koli fotoğrafları o rengin siparişine taşınır. Fotoğrafların hepsi
+// farklı renkteyse hemen o sipariş açılır; değilse bu kayıt bitince sırayla açılır.
+function _kfRenkFarkiTasi(hedefId){
+  if(!_tkg) return;
+  var store=_tkg.store, hedef=(getData(store)||[]).filter(function(x){ return x.id===hedefId; })[0]; if(!hedef) return;
+  var tasi=[], kal=[];
+  _tkg.foto.liste.forEach(function(f){ (!f.cikar && (f.koliler||[]).some(function(k){ return k.renkFarki; }) ? tasi : kal).push(f); });
+  if(!tasi.length) return;
+  tasi.forEach(function(f){ f.durum='tamam'; (f.koliler||[]).forEach(function(k){ delete k.renkOnay; }); });
+  if(!kal.filter(function(f){ return !f.cikar; }).length){
+    takipGelenKapat(true);
+    takipGelenAc(store, hedef.id);
+    if(!_tkg) return;
+    _tkg.foto.liste=tasi; _kfUygula(); _kfCiz();
+    toast(hedef.modelKodu+' açıldı. Adetleri kontrol edip Kaydet\'e bas.','success');
+    return;
+  }
+  _tkg.foto.liste=kal; _kfUygula(); _kfCiz();
+  window._kfKuyruk=[{store:store, ki:_ykkTabanKod(hedef.modelKodu), liste:tasi, ad:hedef.modelKodu}].concat(window._kfKuyruk||[]);
+  toast(tasi.length+' fotoğraf '+hedef.modelKodu+' için ayrıldı. Bu kaydı bitirince o sipariş açılacak.','info');
 }
 function _kfRenkFarkiOnay(){
   (_tkg && _tkg.foto ? _tkg.foto.liste : []).forEach(function(f){ (f.koliler||[]).forEach(function(k){ if(k.renkFarki) k.renkOnay=true; }); });
@@ -11394,7 +11474,7 @@ function _kfRenkFarkiYeni(){
   var m=_tkgModel(); if(!m) return;
   // Yalnız renk farkı olan kolilerin fotoğrafları yeni satın almaya taşınır
   var liste=_tkg.foto.liste.filter(function(f){ return !f.cikar && (f.koliler||[]).some(function(k){ return k.renkFarki; }); });
-  _kfSatinAlmaOner(_tkg.store, _kfModelKimlik(m.modelKodu), liste, {rpt:true, eski:m});
+  _kfSatinAlmaOner(_tkg.store, _ykkTabanKod(m.modelKodu), liste, {rpt:true, eski:m});
 }
 function _kfYokEkle(cm){
   if(!_tkg) return;
@@ -11665,9 +11745,9 @@ function _kfSatinAlmaOner(store, taban, liste, ops){
     var metreK = store==='dugmeTakip' || (store==='kordonTakip' && !(+k.uzunluk>0));   // ham kordon (metre) / düğme (adet): renk bazlı
     if(!km || _kfModelKimlik(km)!==taban || k.okunabildi===false || (!metreK && !(+k.uzunluk>0)) || !(+k.miktar>0)) return;
     if(!kod) kod=_kfBilinenAd(km);
-    if(ops.rpt && ops.eski && !(k.renkFarki || _kfRenkTutmuyor(k, (ops.eski.sizes||[]).map(function(z){ return z.renk; }).join(' ')))) return;   // eski siparişin rengindeki koli değil
+    if(ops.rpt && ops.eski && !(k.renkFarki || ((ops.eski.sizes||[]).length && (ops.eski.sizes||[]).every(function(z){ return _kfRenkKarar(k, z.renk)==='farkli'; })))) return;   // eski siparişin rengindeki koli, yeni satın almaya girmez
     if(k.koli_no){ var im=k.koli_no+'|'+k.uzunluk; if(gor[im]) return; gor[im]=1; }   // aynı koli iki kez çekildiyse bir kez
-    var ad=_ftImpBaslikRenk(k.baslik||''), rk=String(k.renk_kodu||'').trim();
+    var ad=_kfEtiketRenkAdi(k), rk=String(k.renk_kodu||'').trim();
     // "KAHVE RENGİ" gibi yazılmış renk adı listede varsa düzgün yazılır (Kahverengi)
     if(!ad && rk && !/\d/.test(rk)) ad=_ftImpBaslikRenk(rk.replace(/\s+/g,'')) || rk.charAt(0).toLocaleUpperCase('tr')+rk.slice(1).toLocaleLowerCase('tr');
     var renk = ad && rk && _kfRenkNorm(ad)!==_kfRenkNorm(rk) ? ad+' ('+rk+')' : (ad||rk);
@@ -11676,7 +11756,11 @@ function _kfSatinAlmaOner(store, taban, liste, ops){
     grup[a].adet+=metreK ? Math.round((+k.miktar)*10)/10 : Math.round(+k.miktar); grup[a].koli++;
   }); });
   if(!sira.length){ toast(taban+' takipte yok. Önce satın almayı gir.','error'); _kfKuyrukDevam(); return; }
-  if(ops.rpt) kod=_ftImpRptAd(ops.eski ? ops.eski.modelKodu : kod, getData(store)||[]);
+  if(ops.rpt){
+    // Farklı renk: "M1S20036 YULAF MELANJ" (renkler ayrı model); renk adı çıkmadıysa RPT
+    var _adlar=sira.map(function(a){ return _kfSatirRenkAdi(grup[a].renk); }).filter(function(x,i,a){ return x && a.indexOf(x)===i; });
+    kod = (ops.eski && _adlar.length===1) ? _kfRenkliAd(store, ops.eski, _adlar[0]) : _ftImpRptAd(ops.eski ? ops.eski.modelKodu : kod, getData(store)||[]);
+  }
   var satirlar=sira.map(function(a){ return grup[a]; }).sort(function(x,y){ return (x.renk||'').localeCompare(y.renk||'','tr') || x.cm-y.cm; });
   var top=satirlar.reduce(function(t,x){ return t+x.adet; },0);
   var metreHep=satirlar.every(function(x){ return x.metre; });
@@ -11759,7 +11843,7 @@ function _kfModelIsle(store, ki, liste){
         var sira=[ki];
         var tum=getData(store)||[];
         // Aynı model ve RPT'leri (J5911, J5911 RPT): kolilerin cm / rengine en çok uyan, bekleyeni olan
-        var aday=tum.filter(function(x){ return _kfModelKimlik(x.modelKodu)===sira[0]; });
+        var aday=tum.filter(function(x){ return _kfAileMi(x.modelKodu, sira[0]); });
         var puan=function(x){
           var p=0, sz=(x.sizes||[]);
           liste.forEach(function(f){ f.koliler.forEach(function(k){
@@ -11772,7 +11856,8 @@ function _kfModelIsle(store, ki, liste){
             var es=sz.filter(function(z){ return Math.abs(_ftNum(z.cm)-(+k.uzunluk))<0.01; });
             if(!es.length) return;
             p+=1;
-            if(es.some(function(z){ var zr=_kfRenkNorm(z.renk); return zr && ((rk && zr.indexOf(rk)>=0) || (ra && zr.indexOf(ra)>=0)); })) p+=2;
+            if(es.some(function(z){ return _kfRenkKarar(k, z.renk)==='ayni'; })) p+=3;
+            else if(es.every(function(z){ return _kfRenkKarar(k, z.renk)==='farkli'; })) p-=3;
             if(es.some(function(z){ return _ftBekleyen(z)>0; })) p+=1;
           }); });
           if(x.tamamlandi) p-=1000;
@@ -11784,9 +11869,10 @@ function _kfModelIsle(store, ki, liste){
         // Etiketlerde renk adı var ama hiçbir koli bu modelin rengine uymuyor → eski sipariş; yeni satın alma öner
         var renkli=0, uyan=0;
         liste.forEach(function(f){ f.koliler.forEach(function(k){
-          if(!_kfEtiketRenk(k).ad || _kfModelKimlik(_kfEtiketModel(k))!==sira[0]) return;
-          renkli++;
-          if((m.sizes||[]).some(function(z){ return !_kfRenkTutmuyor(k, z.renk); })) uyan++;
+          if(_kfModelKimlik(_kfEtiketModel(k))!==sira[0]) return;
+          var kr=(m.sizes||[]).map(function(z){ return _kfRenkKarar(k, z.renk); });
+          if(kr.indexOf('ayni')>=0){ renkli++; uyan++; }
+          else if(kr.length && kr.every(function(x){ return x==='farkli'; })) renkli++;
         }); });
         if(renkli && !uyan){ _kfSatinAlmaOner(store, sira[0], liste, {rpt:true, eski:m}); return; }
         takipGelenAc(store, m.id);
