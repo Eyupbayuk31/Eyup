@@ -25743,7 +25743,7 @@ ${filters.length?`<div class="filters"><b>Uygulanan Filtreler:</b> ${filters.joi
 
   <!-- Sol taraf: marka (geniş ekranda görünür) -->
   <aside class="lg-hero" aria-hidden="true">
-    <div class="lg-mark">
+    <div class="lg-mark" onclick="_lgSurpriz()">
       <svg viewBox="0 0 64 64" fill="none" stroke-linecap="round">
         <rect class="lgm-kutu" x="6" y="6" width="52" height="52" rx="15"/>
         <path class="lgm-ip lgm-y1" d="M14 24 H50"/>
@@ -25772,7 +25772,7 @@ ${filters.length?`<div class="filters"><b>Uygulanan Filtreler:</b> ${filters.joi
   <div id="loginCard">
     <!-- Marka -->
     <div class="brand">
-      <h1 id="loginTitle"><span class="b-line1">İrsaliye</span> <em>Pro</em></h1>
+      <h1 id="loginTitle" class="lg-sz-tik" onclick="_lgSurpriz()"><span class="b-line1">İrsaliye</span> <em>Pro</em></h1>
       <p class="subtitle" id="loginGreet">Hoş geldin — devam etmek için giriş yap</p>
     </div>
 
@@ -32616,5 +32616,23 @@ window.AKC = AKC;
 })();
 </script>
 
+<script>
+// Giriş ekranı: logoya art arda 3 kez dokununca sürpriz
+var _lgTik=[];
+function _lgSurpriz(){
+  var t=Date.now(); _lgTik=_lgTik.filter(function(x){ return t-x<1500; }); _lgTik.push(t);
+  if(_lgTik.length<3) return;
+  _lgTik=[];
+  if(document.querySelector('.lg-sz')) return;
+  var d=document.createElement('div'); d.className='lg-sz'; d.setAttribute('role','dialog'); d.setAttribute('aria-label','Sürpriz');
+  d.innerHTML='<img src="img/surpriz.jpg" alt="" draggable="false">';
+  var tus=function(e){ if(e.key==='Escape'){ e.stopPropagation(); kapat(); } };
+  var kapat=function(){ d.classList.add('git'); setTimeout(function(){ d.remove(); }, 250); document.removeEventListener('keydown', tus, true); };
+  d.addEventListener('click', kapat);
+  document.addEventListener('keydown', tus, true);
+  document.body.appendChild(d);
+  try{ if(navigator.vibrate) navigator.vibrate([60,40,60]); }catch(_){}
+}
+</script>
 </body>
 </html>

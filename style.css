@@ -20080,3 +20080,12 @@ html .tkg-modal .kf-yok-a input.form-input{ height:40px; width:96px; min-width:0
 .ft-c-sip .tk-tt{ display:block; margin-top:2px; font-size:11px; font-weight:700; color:var(--text-muted); letter-spacing:0; overflow-wrap:anywhere; }
 .ft-c-sip .tk-tt i{ font-size:10px; margin-right:2px; }
 .ft-c-sip .tk-tt.gecti{ color:var(--danger); }
+/* Giriş logosu sürprizi (3 dokunuş) */
+.lg-mark, .lg-sz-tik{ cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; }
+.lg-sz{ position:fixed; inset:0; z-index:2147483000; display:flex; align-items:center; justify-content:center; background:rgba(5,5,15,.82); cursor:pointer; animation:lgSzAc .2s ease-out; }
+.lg-sz img{ width:min(78vw,360px); height:auto; border-radius:22px; box-shadow:0 24px 70px rgba(0,0,0,.6); animation:lgSzPat .55s cubic-bezier(.2,1.6,.4,1) both, lgSzSalla .5s ease-in-out .55s 3; }
+.lg-sz.git{ opacity:0; transition:opacity .25s; }
+@keyframes lgSzAc{ from{ opacity:0; } to{ opacity:1; } }
+@keyframes lgSzPat{ from{ transform:scale(.2) rotate(-25deg); opacity:0; } to{ transform:scale(1) rotate(0); opacity:1; } }
+@keyframes lgSzSalla{ 0%,100%{ transform:rotate(0); } 25%{ transform:rotate(-6deg); } 75%{ transform:rotate(6deg); } }
+@media (prefers-reduced-motion:reduce){ .lg-sz, .lg-sz img{ animation:none; } }
